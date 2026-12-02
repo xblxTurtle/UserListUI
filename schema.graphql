@@ -5,13 +5,33 @@ input CreateUserInput {
   role: String!
 }
 
+"""What a successful login returns."""
+type LoginResult {
+  """
+  A JWT, valid for 5 minutes. Send it on every other operation as the header
+  Authorization: Bearer <token>
+  """
+  token: String!
+  username: String!
+}
+
 type Mutation {
   createUser(input: CreateUserInput!): User!
+
+  """
+  Returns a token for the user. Wrong credentials fail with UNAUTHENTICATED and
+  HTTP status 401.
+  """
+  login(password: String!, username: String!): LoginResult!
 
   """Fails with NOT_FOUND when no user has this id."""
   updateUser(id: ID!, input: UpdateUserInput!): User!
 }
 
+"""
+Every operation except login needs a valid token in the Authorization header
+(Bearer). Without one it fails with UNAUTHENTICATED and HTTP status 401.
+"""
 type Query {
   """Returns null when no user has this id."""
   user(id: ID!): User

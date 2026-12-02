@@ -4,8 +4,8 @@ import { useAuth } from '../auth/useAuth.ts'
 import { createApolloClient } from './client.ts'
 
 /**
- * Provides the app's Apollo Client. It lives inside AuthProvider, so a 401 from /graphql can call the
- * auth `logout`. The client is created once; `logout` is stable, so the first render's copy is current.
+ * Provides the app's Apollo Client. It lives inside AuthProvider, so a 401 can log out. The client
+ * is created once; `logout` is stable, so the first render's copy stays current.
  */
 function AppApolloProvider({ children }: { children: ReactNode }) {
   const { logout } = useAuth()

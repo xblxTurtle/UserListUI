@@ -1,4 +1,5 @@
 // Shared helpers for visual regression tests (*.vrt.test.tsx).
+import { ServerError } from '@apollo/client'
 import type { MockLink } from '@apollo/client/testing'
 import { MockedProvider } from '@apollo/client/testing/react'
 import type { ReactNode } from 'react'
@@ -7,6 +8,7 @@ import { page } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 import type { Auth } from '../auth/AuthContext.ts'
 import { AuthContext } from '../auth/AuthContext.ts'
+import { LOGIN } from '../auth/queries.ts'
 import MainLayout from '../layouts/MainLayout.tsx'
 import { GET_USERS } from '../users/queries.ts'
 import { fakeAuth } from './auth.ts'
@@ -45,6 +47,15 @@ const graphqlMocks: MockLink.MockedResponse[] = [
   {
     request: { query: GET_USERS },
     result: { data: { users: mockUsers } },
+    maxUsageCount: Number.POSITIVE_INFINITY,
+  },
+  // Logging in as ada / wrong gets the server's 401, for the wrong-credentials screenshots.
+  {
+    request: { query: LOGIN, variables: { username: 'ada', password: 'wrong' } },
+    error: new ServerError('Response not successful: Received status code 401', {
+      response: new Response('{}', { status: 401 }),
+      bodyText: '{}',
+    }),
     maxUsageCount: Number.POSITIVE_INFINITY,
   },
 ]

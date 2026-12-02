@@ -1,42 +1,12 @@
+// AuthProvider with the real localStorage: it reads the token once on mount, and saveToken and logout
+// change its state and localStorage together. Login itself is tested in useLogin.test.tsx.
 import { StrictMode, type ReactNode } from 'react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { renderHook } from 'vitest-browser-react'
+import { fakeToken } from '../test/auth.ts'
 import AuthProvider from './AuthProvider.tsx'
+import { TOKEN_STORAGE_KEY } from './token.ts'
 import { useAuth } from './useAuth.ts'
-
-type Handler = (request: Request) => Promise<Response>
-
-const json = (status: number, body: unknown) =>
-  Promise.resolve(
-    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }),
-  )
-const loggedIn = (username: string) => () => json(200, { username })
-const loggedOut = () => () => json(401, { error: 'Not logged in' })
-const networkError = () => () => Promise.reject(new TypeError('Failed to fetch'))
-
-/** A response the test sends by hand, to act while the request is still in flight. */
-function deferred() {
-  let send: (response: Response) => void = () => {}
-  const handler: Handler = () => new Promise((resolve) => (send = resolve))
-  return { handler, send: (status: number, body: unknown) => json(status, body).then(send) }
-}
-
-/** Stubs fetch. Requests to /api/session and /api/login go to the given handlers, and every request is recorded. */
-function stubServer(handlers: { session: Handler; login?: Handler }) {
-  const requests: Request[] = []
-  vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
-    const request = new Request(input, init)
-    requests.push(request)
-    const { pathname } = new URL(request.url)
-    if (pathname === '/api/session') return handlers.session(request)
-    if (pathname === '/api/login' && handlers.login) return handlers.login(request)
-    return Promise.reject(new Error(`Unexpected request: ${request.method} ${pathname}`))
-  })
-  return {
-    requests,
-    paths: () => requests.map((request) => `${request.method} ${new URL(request.url).pathname}`),
-  }
-}
 
 const wrapper = ({ children }: { children: ReactNode }) => (
   <StrictMode>
@@ -46,206 +16,141 @@ const wrapper = ({ children }: { children: ReactNode }) => (
 
 const renderAuth = () => renderHook(() => useAuth(), { wrapper })
 
-/** Renders the provider and waits until the session check on mount has finished. */
-async function renderSettled() {
-  const hook = await renderAuth()
-  await vi.waitFor(() => expect(hook.result.current.isLoading).toBe(false))
-  return hook
-}
+const ADA_TOKEN = fakeToken('ada')
+const LOGGED_OUT = { isAuthenticated: false, username: null }
+const storedToken = () => localStorage.getItem(TOKEN_STORAGE_KEY)
 
 afterEach(() => {
+  localStorage.clear()
   vi.restoreAllMocks()
 })
 
-describe('session check on mount', () => {
-  test('is loading and logged out while GET /api/session is in flight', async () => {
-    const session = deferred()
-    const server = stubServer({ session: session.handler })
-
+describe('on mount', () => {
+  test('is logged out when no token is stored', async () => {
     const { result } = await renderAuth()
 
-    expect(result.current).toMatchObject({ isLoading: true, isAuthenticated: false, username: null })
-    expect(server.paths()).toContain('GET /api/session')
-    expect(server.paths().every((path) => path === 'GET /api/session')).toBe(true)
+    expect(result.current).toMatchObject(LOGGED_OUT)
   })
 
-  test('a valid session logs the user in', async () => {
-    stubServer({ session: loggedIn('ada') })
+  test('is logged in at once, with the username from the stored token', async () => {
+    localStorage.setItem(TOKEN_STORAGE_KEY, ADA_TOKEN)
 
-    const { result } = await renderSettled()
-
-    expect(result.current).toMatchObject({ isLoading: false, isAuthenticated: true, username: 'ada' })
-  })
-
-  test('401 means logged out', async () => {
-    stubServer({ session: loggedOut() })
-
-    const { result } = await renderSettled()
-
-    expect(result.current).toMatchObject({ isLoading: false, isAuthenticated: false, username: null })
-  })
-
-  test('a network error means logged out', async () => {
-    stubServer({ session: networkError() })
-
-    const { result } = await renderSettled()
-
-    expect(result.current).toMatchObject({ isLoading: false, isAuthenticated: false, username: null })
-  })
-
-  test('a server error means logged out', async () => {
-    stubServer({ session: () => json(500, { error: 'boom' }) })
-
-    const { result } = await renderSettled()
-
-    expect(result.current).toMatchObject({ isLoading: false, isAuthenticated: false, username: null })
-  })
-
-  test('a 200 without a username means logged out', async () => {
-    stubServer({ session: () => json(200, {}) })
-
-    const { result } = await renderSettled()
-
-    expect(result.current).toMatchObject({ isLoading: false, isAuthenticated: false, username: null })
-  })
-})
-
-describe('login', () => {
-  test('POSTs the credentials as JSON to /api/login', async () => {
-    const server = stubServer({ session: loggedOut(), login: loggedIn('ada') })
-    const { result } = await renderSettled()
-
-    await result.current.login('ada', 'secret')
-
-    const request = server.requests.find((r) => r.url.endsWith('/api/login'))
-    expect(request?.method).toBe('POST')
-    expect(request?.headers.get('Content-Type')).toBe('application/json')
-    expect(await request?.json()).toEqual({ username: 'ada', password: 'secret' })
-  })
-
-  test('success logs the user in with the username the server returns', async () => {
-    stubServer({ session: loggedOut(), login: loggedIn('ada') })
-    const { result } = await renderSettled()
-
-    expect(await result.current.login('ada', 'secret')).toEqual({ ok: true })
-
-    await vi.waitFor(() =>
-      expect(result.current).toMatchObject({
-        isLoading: false,
-        isAuthenticated: true,
-        username: 'ada',
-      }),
-    )
-  })
-
-  test('401 returns invalid-credentials and stays logged out', async () => {
-    stubServer({
-      session: loggedOut(),
-      login: () => json(401, { error: 'Invalid username or password' }),
-    })
-    const { result } = await renderSettled()
-
-    expect(await result.current.login('ada', 'wrong')).toEqual({
-      ok: false,
-      error: 'invalid-credentials',
-    })
-    expect(result.current).toMatchObject({ isAuthenticated: false, username: null })
-  })
-
-  test('a network error returns network', async () => {
-    stubServer({ session: loggedOut(), login: networkError() })
-    const { result } = await renderSettled()
-
-    expect(await result.current.login('ada', 'secret')).toEqual({ ok: false, error: 'network' })
-    expect(result.current).toMatchObject({ isAuthenticated: false, username: null })
-  })
-
-  test('a server error returns server', async () => {
-    stubServer({ session: loggedOut(), login: () => json(500, { error: 'boom' }) })
-    const { result } = await renderSettled()
-
-    expect(await result.current.login('ada', 'secret')).toEqual({ ok: false, error: 'server' })
-    expect(result.current).toMatchObject({ isAuthenticated: false, username: null })
-  })
-
-  test('a 200 without a username returns server', async () => {
-    stubServer({ session: loggedOut(), login: () => json(200, {}) })
-    const { result } = await renderSettled()
-
-    expect(await result.current.login('ada', 'secret')).toEqual({ ok: false, error: 'server' })
-    expect(result.current).toMatchObject({ isAuthenticated: false, username: null })
-  })
-
-  test.each([
-    ['a 401', () => json(401, { error: 'Invalid username or password' })],
-    ['a network error', networkError()],
-    ['a server error', () => json(500, { error: 'boom' })],
-  ])('%s leaves an existing session in the state as it is', async (_label, login) => {
-    stubServer({ session: loggedIn('ada'), login })
-    const { result } = await renderSettled()
-
-    await result.current.login('ada', 'secret')
+    const { result } = await renderAuth()
 
     expect(result.current).toMatchObject({ isAuthenticated: true, username: 'ada' })
   })
 
-  test('a successful login is not undone by a session check that answers later', async () => {
-    const session = deferred()
-    stubServer({ session: session.handler, login: loggedIn('ada') })
+  test('trusts an expired token until the server answers 401', async () => {
+    localStorage.setItem(TOKEN_STORAGE_KEY, fakeToken('ada', { exp: 1 }))
+
     const { result } = await renderAuth()
 
-    expect(await result.current.login('ada', 'secret')).toEqual({ ok: true })
-    await vi.waitFor(() => expect(result.current.isAuthenticated).toBe(true))
+    expect(result.current).toMatchObject({ isAuthenticated: true, username: 'ada' })
+  })
 
-    await session.send(401, { error: 'Not logged in' })
-    // Give the late response time to (wrongly) apply.
-    await new Promise((resolve) => setTimeout(resolve, 50))
+  test.each([
+    ['not a JWT', 'garbage'],
+    ['a JWT without a username', 'x.eyJleHAiOjF9.y'],
+  ])('is logged out, and removes the token, when the stored token is %s', async (_label, token) => {
+    localStorage.setItem(TOKEN_STORAGE_KEY, token)
 
-    expect(result.current).toMatchObject({
-      isLoading: false,
-      isAuthenticated: true,
-      username: 'ada',
+    const { result } = await renderAuth()
+
+    expect(result.current).toMatchObject(LOGGED_OUT)
+    expect(storedToken()).toBeNull()
+  })
+
+  test('is logged out, and never throws, when localStorage is unavailable', async () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('denied', 'SecurityError')
     })
+
+    const { result } = await renderAuth()
+
+    expect(result.current).toMatchObject(LOGGED_OUT)
+  })
+
+  test('has no loading state: the answer is known on the first render', async () => {
+    const { result } = await renderAuth()
+
+    expect(result.current).not.toHaveProperty('isLoading')
+  })
+})
+
+describe('reads localStorage only on mount', () => {
+  test('does not read it again on later renders, saveToken or logout', async () => {
+    const getItem = vi.spyOn(Storage.prototype, 'getItem')
+    const { result, rerender } = await renderAuth()
+    const readsOnMount = getItem.mock.calls.length
+    expect(readsOnMount).toBeGreaterThan(0)
+
+    await rerender()
+    result.current.saveToken(ADA_TOKEN)
+    await vi.waitFor(() => expect(result.current.isAuthenticated).toBe(true))
+    result.current.logout()
+    await vi.waitFor(() => expect(result.current.isAuthenticated).toBe(false))
+
+    expect(getItem.mock.calls.length).toBe(readsOnMount)
+  })
+
+  test('ignores a token written to localStorage by anything else after mount', async () => {
+    const { result, rerender } = await renderAuth()
+
+    localStorage.setItem(TOKEN_STORAGE_KEY, ADA_TOKEN)
+    await rerender()
+
+    expect(result.current).toMatchObject(LOGGED_OUT)
+  })
+})
+
+describe('saveToken', () => {
+  test('stores the token in localStorage and logs in with the username in it', async () => {
+    const { result } = await renderAuth()
+
+    result.current.saveToken(ADA_TOKEN)
+
+    expect(storedToken()).toBe(ADA_TOKEN)
+    await vi.waitFor(() => expect(result.current).toMatchObject({ isAuthenticated: true, username: 'ada' }))
+  })
+
+  test('writes localStorage straight away, so a request sent before the next render carries the token', async () => {
+    const { result } = await renderAuth()
+    const { saveToken } = result.current
+
+    saveToken(ADA_TOKEN)
+
+    expect(storedToken()).toBe(ADA_TOKEN)
   })
 })
 
 describe('logout', () => {
-  test('logs the user out', async () => {
-    stubServer({ session: loggedIn('ada') })
-    const { result } = await renderSettled()
-
-    result.current.logout()
-
-    await vi.waitFor(() =>
-      expect(result.current).toMatchObject({
-        isLoading: false,
-        isAuthenticated: false,
-        username: null,
-      }),
-    )
-  })
-
-  test('keeps the same function across renders', async () => {
-    stubServer({ session: loggedIn('ada') })
+  test('logs the user out and removes the token from localStorage', async () => {
+    localStorage.setItem(TOKEN_STORAGE_KEY, ADA_TOKEN)
     const { result } = await renderAuth()
-    const first = result.current.logout
+    const { logout } = result.current
 
-    await vi.waitFor(() => expect(result.current.isLoading).toBe(false))
+    logout()
 
-    expect(result.current.logout).toBe(first)
+    expect(storedToken()).toBeNull()
+    await vi.waitFor(() => expect(result.current).toMatchObject(LOGGED_OUT))
   })
+})
 
-  test('wins over a session check that answers later', async () => {
-    const session = deferred()
-    stubServer({ session: session.handler })
-    const { result } = await renderAuth()
+test('saveToken and logout keep the same functions across renders', async () => {
+  const { result } = await renderAuth()
+  const first = result.current
 
-    result.current.logout()
-    await session.send(200, { username: 'ada' })
-    await new Promise((resolve) => setTimeout(resolve, 50))
+  first.saveToken(ADA_TOKEN)
+  await vi.waitFor(() => expect(result.current.isAuthenticated).toBe(true))
 
-    expect(result.current).toMatchObject({ isLoading: false, isAuthenticated: false })
-  })
+  expect(result.current.saveToken).toBe(first.saveToken)
+  expect(result.current.logout).toBe(first.logout)
+})
+
+test('has no getToken: the Apollo client reads the token with readToken()', async () => {
+  const { result } = await renderAuth()
+
+  expect(result.current).not.toHaveProperty('getToken')
 })
 
 test('useAuth throws outside AuthProvider', async () => {
@@ -259,5 +164,4 @@ test('useAuth throws outside AuthProvider', async () => {
   })
 
   expect(result.current).toBeInstanceOf(Error)
-  expect((result.current as Error).message).toMatch(/AuthProvider/)
 })

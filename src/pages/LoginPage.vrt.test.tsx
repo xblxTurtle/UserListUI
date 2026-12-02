@@ -4,12 +4,8 @@ import { loggedOut } from '../test/auth.ts'
 import { bodyLocator, renderPage, viewports } from '../test/vrt.tsx'
 import LoginPage from './LoginPage.tsx'
 
-// Logged out, as anyone who sees this page is: the header shows only the title.
-const wrongCredentials = {
-  ...loggedOut(),
-  login: async () => ({ ok: false, error: 'invalid-credentials' }) as const,
-}
-
+// Logged out, as anyone who sees this page is: the header shows only the title. Logging in as
+// ada / wrong gets a 401 from the mocks in src/test/vrt.tsx.
 describe('LoginPage', () => {
   test.each(viewports)('$name', async ({ name, width }) => {
     await page.viewport(width, 800)
@@ -33,7 +29,7 @@ describe('LoginPage', () => {
 
   test.each(viewports)('$name with wrong credentials', async ({ name, width }) => {
     await page.viewport(width, 800)
-    await renderPage(<LoginPage />, '/login', wrongCredentials)
+    await renderPage(<LoginPage />, '/login', loggedOut())
 
     await page.getByRole('textbox', { name: /^Username/ }).fill('ada')
     await page.getByLabelText(/^Password/).fill('wrong')

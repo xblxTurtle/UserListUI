@@ -2,7 +2,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'rea
 import { describe, expect, test } from 'vitest'
 import { page } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
-import { checkingSession, fakeAuth, loggedOut } from '../test/auth.ts'
+import { fakeAuth, loggedOut } from '../test/auth.ts'
 import type { Auth } from './AuthContext.ts'
 import { AuthContext } from './AuthContext.ts'
 import GuestOnly from './GuestOnly.tsx'
@@ -50,14 +50,6 @@ function tree(auth: Auth, state?: unknown) {
 
 const spinner = () => page.getByRole('progressbar', { name: 'Checking your session' })
 
-test('shows a spinner, not the form, while the session check is in flight', async () => {
-  await render(tree(checkingSession()))
-
-  await expect.element(spinner()).toBeVisible()
-  await expect.element(page.getByText('login form')).not.toBeInTheDocument()
-  await expect.element(page.getByText(/home page/)).not.toBeInTheDocument()
-})
-
 test('renders the children for a logged-out user', async () => {
   await render(tree(loggedOut()))
 
@@ -72,11 +64,8 @@ test('sends a logged-in user home, replacing history', async () => {
   await expect.element(page.getByText('login form')).not.toBeInTheDocument()
 })
 
-test('shows the form once the session check finds no session', async () => {
-  const { rerender } = await render(tree(checkingSession()))
-  await expect.element(spinner()).toBeVisible()
-
-  await rerender(tree(loggedOut()))
+test('shows the form on the first render: there is no session check to wait for', async () => {
+  await render(tree(loggedOut()))
 
   await expect.element(page.getByText('login form')).toBeVisible()
   await expect.element(spinner()).not.toBeInTheDocument()

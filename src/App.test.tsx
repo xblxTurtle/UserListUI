@@ -1,21 +1,29 @@
 // The real route table with each auth state. The guards themselves are tested in src/auth/.
+import { ApolloClient, ApolloLink, InMemoryCache } from '@apollo/client'
+import { ApolloProvider } from '@apollo/client/react'
 import { MemoryRouter } from 'react-router'
+import { throwError } from 'rxjs'
 import { describe, expect, test } from 'vitest'
 import { page } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 import App from './App.tsx'
 import type { Auth } from './auth/AuthContext.ts'
 import { AuthContext } from './auth/AuthContext.ts'
-import { checkingSession, fakeAuth, loggedOut } from './test/auth.ts'
+import { fakeAuth, loggedOut } from './test/auth.ts'
 import './index.css'
 
+/** Renders the app at the route in this auth state. The pages tested here send no requests, so any request fails. */
 function renderApp(auth: Auth, route: string) {
+  const link = new ApolloLink(() => throwError(() => new Error('No requests expected')))
+  const client = new ApolloClient({ link, cache: new InMemoryCache() })
   return render(
-    <AuthContext value={auth}>
-      <MemoryRouter initialEntries={[route]}>
-        <App />
-      </MemoryRouter>
-    </AuthContext>,
+    <ApolloProvider client={client}>
+      <AuthContext value={auth}>
+        <MemoryRouter initialEntries={[route]}>
+          <App />
+        </MemoryRouter>
+      </AuthContext>
+    </ApolloProvider>,
   )
 }
 
@@ -59,14 +67,12 @@ describe('logged in', () => {
   })
 })
 
-describe('while the session check is in flight', () => {
-  test.each(['/', '/login'])('%s shows the spinner inside the layout', async (route) => {
-    await renderApp(checkingSession(), route)
+test.each([
+  ['logged out', loggedOut(), '/'],
+  ['logged in', fakeAuth(), '/login'],
+])('never shows a session check spinner (%s at %s)', async (_label, auth, route) => {
+  await renderApp(auth, route)
 
-    await expect.element(page.getByRole('banner')).toBeVisible()
-    await expect
-      .element(page.getByRole('main').getByRole('progressbar', { name: 'Checking your session' }))
-      .toBeVisible()
-    await expect.element(page.getByRole('heading', { level: 1 })).not.toBeInTheDocument()
-  })
+  await expect.element(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await expect.element(page.getByRole('progressbar', { name: 'Checking your session' })).not.toBeInTheDocument()
 })

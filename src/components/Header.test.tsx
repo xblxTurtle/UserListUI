@@ -4,7 +4,7 @@ import { page } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 import type { Auth } from '../auth/AuthContext.ts'
 import { AuthContext } from '../auth/AuthContext.ts'
-import { checkingSession, fakeAuth, loggedOut } from '../test/auth.ts'
+import { fakeAuth, loggedOut } from '../test/auth.ts'
 import Header from './Header.tsx'
 
 const navLabels = ['Home', 'Users', 'About']
@@ -31,11 +31,8 @@ describe('desktop (sm and up)', () => {
     for (const label of navLabels) await expect.element(navLink(label)).toBeVisible()
   })
 
-  test.each([
-    ['logged out', loggedOut()],
-    ['checking the session', checkingSession()],
-  ])('hides the nav when %s, but keeps the title', async (_label, auth) => {
-    await renderHeader(auth, 900)
+  test('hides the nav when logged out, but keeps the title', async () => {
+    await renderHeader(loggedOut(), 900)
 
     await expect.element(title()).toBeVisible()
     for (const label of navLabels) await expect.element(navLink(label)).not.toBeInTheDocument()
@@ -52,19 +49,16 @@ describe('mobile (below sm)', () => {
     for (const label of navLabels) await expect.element(navLink(label)).toBeVisible()
   })
 
-  test.each([
-    ['logged out', loggedOut()],
-    ['checking the session', checkingSession()],
-  ])('hides the menu button when %s, but keeps the title', async (_label, auth) => {
-    await renderHeader(auth, 375)
+  test('hides the menu button when logged out, but keeps the title', async () => {
+    await renderHeader(loggedOut(), 375)
 
     await expect.element(title()).toBeVisible()
     await expect.element(menuButton()).not.toBeInTheDocument()
   })
 })
 
-test('shows the nav once the session check finds a session', async () => {
-  const { rerender } = await renderHeader(checkingSession(), 900)
+test('shows the nav once the user logs in', async () => {
+  const { rerender } = await renderHeader(loggedOut(), 900)
   await expect.element(navLink('Users')).not.toBeInTheDocument()
 
   await rerender(

@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'rea
 import { expect, test } from 'vitest'
 import { page } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
-import { checkingSession, fakeAuth, loggedOut } from '../test/auth.ts'
+import { fakeAuth, loggedOut } from '../test/auth.ts'
 import type { Auth } from './AuthContext.ts'
 import { AuthContext } from './AuthContext.ts'
 import Protected from './Protected.tsx'
@@ -45,14 +45,6 @@ function renderAt(auth: Auth, route = '/users?page=2') {
 
 const spinner = () => page.getByRole('progressbar', { name: 'Checking your session' })
 
-test('shows a spinner, not the page, while the session check is in flight', async () => {
-  await renderAt(checkingSession())
-
-  await expect.element(spinner()).toBeVisible()
-  await expect.element(page.getByText('private users page')).not.toBeInTheDocument()
-  await expect.element(page.getByText(/login page/)).not.toBeInTheDocument()
-})
-
 test('renders the children for a logged-in user', async () => {
   await renderAt(fakeAuth())
 
@@ -69,23 +61,16 @@ test('sends a logged-out user to /login, replacing history and remembering the p
   await expect.element(page.getByText('private users page')).not.toBeInTheDocument()
 })
 
-test('shows the children once the session check finds a session', async () => {
-  const { rerender } = await renderAt(checkingSession())
-  await expect.element(spinner()).toBeVisible()
+test('decides on the first render: there is no session check to wait for', async () => {
+  await renderAt(loggedOut())
 
-  await rerender(
-    <AuthContext value={fakeAuth()}>
-      <MemoryRouter initialEntries={['/users?page=2']}>{routes()}</MemoryRouter>
-    </AuthContext>,
-  )
-
-  await expect.element(page.getByText('private users page')).toBeVisible()
+  await expect.element(page.getByText(/^login page/)).toBeVisible()
   await expect.element(spinner()).not.toBeInTheDocument()
 })
 
-test('redirects once the session check finds no session', async () => {
-  const { rerender } = await renderAt(checkingSession())
-  await expect.element(spinner()).toBeVisible()
+test('redirects once the user is logged out on the page (a 401)', async () => {
+  const { rerender } = await renderAt(fakeAuth())
+  await expect.element(page.getByText('private users page')).toBeVisible()
 
   await rerender(
     <AuthContext value={loggedOut()}>

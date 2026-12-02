@@ -8,7 +8,7 @@ import './index.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {/* Auth outside Apollo, so a 401 from /graphql can log out. */}
+    {/* Auth outside Apollo, so the client can send the token and a 401 can log out. */}
     <AuthProvider>
       <AppApolloProvider>
         <BrowserRouter>

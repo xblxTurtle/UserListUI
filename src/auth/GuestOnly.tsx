@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import { Navigate, useLocation, type To } from 'react-router'
-import AuthLoading from './AuthLoading.tsx'
 import { useAuth } from './useAuth.ts'
 
 /**
@@ -24,14 +23,12 @@ function returnTo(state: unknown): To {
  * The reverse of `Protected`: renders its children only for a logged-out user (the login page).
  * A logged-in user is sent back to the page they first asked for, or home, replacing the history
  * entry. That includes the moment a login succeeds on the page, so the page itself never navigates.
- * Shows a spinner while the session check is in flight, so a logged-in user never sees the children
- * flash before the redirect.
+ * The auth state is known on the first render, so a logged-in user never sees the children flash.
  */
 function GuestOnly({ children }: { children: ReactNode }) {
-  const { isLoading, isAuthenticated } = useAuth()
+  const { isAuthenticated } = useAuth()
   const location = useLocation()
 
-  if (isLoading) return <AuthLoading />
   if (isAuthenticated) return <Navigate to={returnTo(location.state)} replace />
   return children
 }

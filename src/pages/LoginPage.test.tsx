@@ -1,24 +1,59 @@
+import { ApolloClient, ApolloLink, InMemoryCache, ServerError } from '@apollo/client'
+import { ApolloProvider } from '@apollo/client/react'
 import { MemoryRouter, useLocation } from 'react-router'
+import { from, mergeMap, of, throwError } from 'rxjs'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 import App from '../App.tsx'
-import type { Auth, LoginOutcome } from '../auth/AuthContext.ts'
+import AppApolloProvider from '../apollo/AppApolloProvider.tsx'
+import type { LoginOutcome } from '../auth/AuthContext.ts'
 import { AuthContext } from '../auth/AuthContext.ts'
 import AuthProvider from '../auth/AuthProvider.tsx'
-import { loggedOut } from '../test/auth.ts'
+import { TOKEN_STORAGE_KEY } from '../auth/token.ts'
+import { fakeToken, loggedOut } from '../test/auth.ts'
 import LoginPage from './LoginPage.tsx'
 import '../index.css'
 
-type Login = Auth['login']
+/** Stands in for the server: called with each Login's credentials, and decides how it ends. */
+type Login = (username: string, password: string) => Promise<LoginOutcome>
 
+/** The error HttpLink produces for a response with this status. */
+const httpError = (status: number) =>
+  new ServerError(`Response not successful: Received status code ${status}`, {
+    response: new Response('{}', { status }),
+    bodyText: '{}',
+  })
+
+/** The server answer that makes useLogin resolve to `outcome`. */
+function answerFor(outcome: LoginOutcome) {
+  if (outcome.ok) {
+    return of({ data: { login: { __typename: 'LoginResult', username: 'ada', token: fakeToken('ada') } } })
+  }
+  const error = { 'invalid-credentials': httpError(401), server: httpError(500), network: new TypeError('Failed to fetch') }[
+    outcome.error
+  ]
+  return throwError(() => error)
+}
+
+/**
+ * Renders the page logged out, with an Apollo client whose server hands each Login's credentials to
+ * `login` and answers with what it resolves to.
+ */
 function renderLoginPage(login: Login) {
+  const link = new ApolloLink((operation) => {
+    const { username, password } = operation.variables as { username: string; password: string }
+    return from(login(username, password)).pipe(mergeMap(answerFor))
+  })
+  const client = new ApolloClient({ link, cache: new InMemoryCache() })
   return render(
-    <AuthContext value={{ ...loggedOut(), login }}>
-      <MemoryRouter initialEntries={['/login']}>
-        <LoginPage />
-      </MemoryRouter>
-    </AuthContext>,
+    <ApolloProvider client={client}>
+      <AuthContext value={loggedOut()}>
+        <MemoryRouter initialEntries={['/login']}>
+          <LoginPage />
+        </MemoryRouter>
+      </AuthContext>
+    </ApolloProvider>,
   )
 }
 
@@ -44,6 +79,7 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+  localStorage.clear()
   vi.restoreAllMocks()
 })
 
@@ -214,26 +250,27 @@ describe('in the app', () => {
     return <p data-testid="path">{pathname + search}</p>
   }
 
-  test('logging in returns the user to the page they first asked for', async () => {
+  test('logging in stores the token and returns the user to the page they first asked for', async () => {
+    const token = fakeToken('ada')
     let loggedIn = false
-    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const request = new Request(input, init)
       const { pathname } = new URL(request.url)
-      const json = (status: number, body: unknown) =>
-        Promise.resolve(Response.json(body, { status }))
-      if (pathname === '/api/session') return json(401, { error: 'Not logged in' })
-      if (pathname === '/api/login') {
+      const { operationName } = (await request.clone().json()) as { operationName: string }
+      if (pathname === '/graphql' && operationName === 'Login') {
         loggedIn = true
-        return json(200, { username: 'ada' })
+        return Response.json({ data: { login: { __typename: 'LoginResult', username: 'ada', token } } })
       }
-      return Promise.reject(new Error(`Unexpected request: ${pathname}`))
+      throw new Error(`Unexpected request: ${pathname} ${operationName}`)
     })
     await render(
       <AuthProvider>
-        <MemoryRouter initialEntries={['/about?tab=team']}>
-          <App />
-          <PathProbe />
-        </MemoryRouter>
+        <AppApolloProvider>
+          <MemoryRouter initialEntries={['/about?tab=team']}>
+            <App />
+            <PathProbe />
+          </MemoryRouter>
+        </AppApolloProvider>
       </AuthProvider>,
     )
     await expect.element(page.getByTestId('path')).toHaveTextContent('/login')
@@ -244,5 +281,6 @@ describe('in the app', () => {
     await expect.element(page.getByRole('heading', { level: 1, name: 'About' })).toBeVisible()
     await expect.element(page.getByTestId('path')).toHaveTextContent('/about?tab=team')
     expect(loggedIn).toBe(true)
+    expect(localStorage.getItem(TOKEN_STORAGE_KEY)).toBe(token)
   })
 })

@@ -6,8 +6,8 @@ import Paper from '@mui/material/Paper'
 import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
-import type { LoginError } from '../auth/authApi.ts'
-import { useAuth } from '../auth/useAuth.ts'
+import type { LoginError } from '../auth/AuthContext.ts'
+import { useLogin } from '../auth/useLogin.ts'
 
 const ERROR_MESSAGES: Record<LoginError, string> = {
   'invalid-credentials': 'Incorrect username or password.',
@@ -21,7 +21,7 @@ const ERROR_MESSAGES: Record<LoginError, string> = {
  * changes and `GuestOnly`, which wraps this page, sends the user on.
  */
 function LoginPage() {
-  const { login } = useAuth()
+  const login = useLogin()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   // Set on submit for each empty field; a field's error clears as soon as the user edits it.

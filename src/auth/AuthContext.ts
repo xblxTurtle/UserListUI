@@ -1,24 +1,22 @@
 import { createContext } from 'react'
-import type { LoginError } from './authApi.ts'
 
-/** What `login` resolves to. It never rejects. */
+export type LoginError = 'invalid-credentials' | 'network' | 'server'
+
+/** What `useLogin()`'s login resolves to. It never rejects. */
 export type LoginOutcome = { ok: true } | { ok: false; error: LoginError }
 
 export type Auth = {
-  /** True only while the session check on mount is in flight. `login` does not set it. */
-  isLoading: boolean
   isAuthenticated: boolean
-  /** The logged-in username, or null when logged out. */
+  /** The logged-in username (the token's `sub`), or null when logged out. */
   username: string | null
   /**
-   * Logs in through `POST /api/login`. On success the state becomes authenticated; on failure it is
-   * unchanged. (On a 401 the server also deletes any existing session cookie, so the next /graphql
-   * request gets a 401 and logs out. In the app, login is only reachable while logged out anyway.)
+   * Stores the token (state and localStorage), which logs the user in. Called by `useLogin`. The
+   * Apollo client reads the token from localStorage itself (`readToken`).
    */
-  login: (username: string, password: string) => Promise<LoginOutcome>
+  saveToken: (token: string) => void
   /**
-   * Logs out on the client only (the server has no logout route): the state becomes logged out and
-   * `Protected` sends the user to /login. Called on any 401. Stable across renders.
+   * Removes the token (state and localStorage): the state becomes logged out and `Protected` sends
+   * the user to /login. The Apollo client calls it on any 401, after clearing its cache.
    */
   logout: () => void
 }

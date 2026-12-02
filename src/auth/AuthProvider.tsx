@@ -1,42 +1,42 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { fetchSession, postLogin } from './authApi.ts'
-import { AuthContext, type Auth, type LoginOutcome } from './AuthContext.ts'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { AuthContext, type Auth } from './AuthContext.ts'
+import { readToken, TOKEN_STORAGE_KEY, usernameFromToken } from './token.ts'
 
-type AuthState = Pick<Auth, 'isLoading' | 'username'>
+/**
+ * The token stored by an earlier visit, or null. A stored token without a username can't be used, so
+ * it is removed (the Apollo client would otherwise keep sending it).
+ */
+function initialToken(): string | null {
+  const token = readToken()
+  if (token === null || usernameFromToken(token) !== null) return token
+  localStorage.removeItem(TOKEN_STORAGE_KEY)
+  return null
+}
 
-/** Provides `useAuth`. Checks for an existing session (`GET /api/session`) on mount. */
+/**
+ * Provides `useAuth`. It owns the token and is the only code that writes localStorage: it reads the
+ * token once, on mount, and `saveToken` and `logout` change its state and localStorage together.
+ * They write localStorage synchronously, so the Apollo client (which reads it with `readToken` for
+ * every request) sees the change before any component re-renders. It sits outside the ApolloProvider,
+ * because the client needs `logout`.
+ */
 function AuthProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<AuthState>({ isLoading: true, username: null })
-  // Set once login or logout has decided the state, so a session check that answers later can't overwrite it.
-  const decidedRef = useRef(false)
+  const [token, setToken] = useState(initialToken)
 
-  useEffect(() => {
-    fetchSession().then((username) => {
-      if (decidedRef.current) return
-      setState({ isLoading: false, username })
-    })
+  const saveToken = useCallback((newToken: string) => {
+    localStorage.setItem(TOKEN_STORAGE_KEY, newToken)
+    setToken(newToken)
   }, [])
 
   const logout = useCallback(() => {
-    decidedRef.current = true
-    setState({ isLoading: false, username: null })
+    localStorage.removeItem(TOKEN_STORAGE_KEY)
+    setToken(null)
   }, [])
 
-  const login = useCallback(
-    async (username: string, password: string): Promise<LoginOutcome> => {
-      const result = await postLogin(username, password)
-      if (!result.ok) return result
-      decidedRef.current = true
-      setState({ isLoading: false, username: result.username })
-      return { ok: true }
-    },
-    [],
-  )
-
-  const auth = useMemo<Auth>(
-    () => ({ ...state, isAuthenticated: state.username !== null, login, logout }),
-    [state, login, logout],
-  )
+  const auth = useMemo<Auth>(() => {
+    const username = token === null ? null : usernameFromToken(token)
+    return { isAuthenticated: username !== null, username, saveToken, logout }
+  }, [token, saveToken, logout])
 
   return <AuthContext value={auth}>{children}</AuthContext>
 }
