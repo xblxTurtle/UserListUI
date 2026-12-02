@@ -80,13 +80,13 @@ Node version is pinned in `.nvmrc` (v22.23.2).
   - Read the state with `useAuth()`, which returns `{ isAuthenticated, username, saveToken, logout }` and throws outside the provider.
     - `username` is the token's `sub`, from `usernameFromToken(token)` in `src/auth/token.ts`. It decodes only, without checking the signature or `exp`, because the server verifies every request.
     - `saveToken(token)` stores the token in state and `localStorage`, which logs the user in. `logout()` removes it from both. Both are stable across renders. They write `localStorage` synchronously, so a request sent right after a login (before any re-render) already carries the new token.
-    - `logout()` doesn't clear the Apollo cache (the provider sits outside Apollo); the 401 path clears it in the link. A future Logout button should call `client.clearStore()` too. Nothing in the UI calls `logout()` yet, and there is no server logout: the token stays valid until it expires.
+    - `logout()` doesn't clear the Apollo cache (the provider sits outside Apollo). The 401 path clears it in the link, and the Log out button uses `useLogout()` (`src/auth/useLogout.ts`), which calls `logout()` and then `client.clearStore()`. There is no server logout: a copied token stays valid until it expires.
   - `useLogin()` (`src/auth/useLogin.ts`) returns `login(username, password)`. It sends the `Login` mutation (`useMutation`), and on success stores the token with `saveToken`. It needs both providers. It never rejects; it resolves to `{ ok: true }` or `{ ok: false, error: 'invalid-credentials' | 'network' | 'server' }`:
     - a 401 is `invalid-credentials`;
     - any other answer from the server or the proxy (`ServerError`, `ServerParseError`, GraphQL errors, a 200 without `login` data, or a token with no readable `sub`) is `server`;
     - no answer at all is `network`.
   - A failed login changes nothing, including an existing session. The client doesn't call `logout()` on `Login`'s 401.
-  - The files are split so each component file exports only a component: `AuthContext.ts` (context and types, `LoginError` included), `AuthProvider.tsx`, `useAuth.ts`, `useLogin.ts`, `token.ts` and `queries.ts`.
+  - The files are split so each component file exports only a component: `AuthContext.ts` (context and types, `LoginError` included), `AuthProvider.tsx`, `useAuth.ts`, `useLogin.ts`, `useLogout.ts`, `token.ts` and `queries.ts`.
   - `Protected` renders its children for a logged-in user. Anyone else gets `<Navigate to="/login" replace state={{ from: location }}/>`. `from` is the whole location (path, query and hash), and `GuestOnly` reads it after login.
   - `GuestOnly` is the reverse. It renders its children for a logged-out user. A logged-in user is sent, with `replace`, back to `state.from`, restoring path, query and hash, or to `/` when there is no usable `from`.
     - This also handles the redirect after a successful login: the auth state changes and `GuestOnly` re-renders, so `LoginPage` never navigates.
@@ -108,7 +108,7 @@ Node version is pinned in `.nvmrc` (v22.23.2).
   - Every page except `/login` sits in a pathless `<Protected><Outlet/></Protected>` route, the 404 page included.
   - `/login` is wrapped in `GuestOnly`.
   - Put a new private page inside the `Protected` group in `App.tsx`. Wrap a page meant only for logged-out users, such as a future register page, in `GuestOnly`.
-- Header links come from `src/navItems.ts`. To add a page, add an entry there and a `<Route>` in `App.tsx`. On `sm` and up the links render inline; below `sm` they move into a Drawer opened by a menu button. The nav (links, menu button and Drawer) shows only when `useAuth().isAuthenticated`. When logged out, the header shows just the title.
+- Header links come from `src/navItems.ts`. To add a page, add an entry there and a `<Route>` in `App.tsx`. On `sm` and up the links render inline; below `sm` they move into a Drawer opened by a menu button. The nav (links, menu button and Drawer) shows only when `useAuth().isAuthenticated`. So does the Log out button, which sits outside the nav, in the toolbar's right corner on every width (it isn't in the Drawer). It is an outlined `Button` with a `LogoutIcon`, so it reads as an action rather than a page link, and it calls `useLogout()`. When logged out, the header shows just the title. `Header.test.tsx` renders inside an `ApolloProvider` because of `useLogout`.
 - MUI v9 has no system props (`color`, `mt`, `align`, ...) on `Box`/`Typography`/`Stack`/etc. Use `sx`. Router links use `component={NavLink}` / `component={Link}`, and the active link is styled through `'&.active'` in `sx`.
 - TypeScript uses project references: `tsconfig.app.json` covers `src/` and `tsconfig.node.json` covers the root config files (`vite.config.ts`, `vitest.config.ts`, `codegen*.ts`, `serverEnv.ts`). It is TypeScript `~7.0` (the native Go-based compiler).
 - The compiler settings are strict about some things:

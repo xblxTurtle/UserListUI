@@ -11,15 +11,21 @@ import ListItemButton from '@mui/material/ListItemButton'
 import ListItemText from '@mui/material/ListItemText'
 import Toolbar from '@mui/material/Toolbar'
 import Typography from '@mui/material/Typography'
+import LogoutIcon from '@mui/icons-material/Logout'
 import MenuIcon from '@mui/icons-material/Menu'
 import { useAuth } from '../auth/useAuth.ts'
+import { useLogout } from '../auth/useLogout.ts'
 import { navItems } from '../navItems.ts'
 
 const APP_TITLE = 'User List'
 
-/** App bar with the title. The nav (inline links on sm and up, menu button and Drawer below) is for logged-in users only. */
+/**
+ * App bar with the title. For logged-in users only: the nav (inline links on sm and up, menu button and
+ * Drawer below) and the Log out button, which sits in the right corner on every width.
+ */
 function Header() {
   const { isAuthenticated } = useAuth()
+  const logout = useLogout()
   const [drawerOpen, setDrawerOpen] = useState(false)
   const closeDrawer = () => setDrawerOpen(false)
 
@@ -63,6 +69,20 @@ function Header() {
                 </Button>
               ))}
             </Box>
+          )}
+
+          {isAuthenticated && (
+            // Outlined with an icon, so it reads as an action rather than another page link.
+            <Button
+              color="inherit"
+              variant="outlined"
+              size="small"
+              startIcon={<LogoutIcon />}
+              onClick={logout}
+              sx={{ ml: { xs: 1, sm: 3 }, flexShrink: 0, borderColor: 'rgba(255, 255, 255, 0.5)' }}
+            >
+              Log out
+            </Button>
           )}
         </Toolbar>
       </AppBar>

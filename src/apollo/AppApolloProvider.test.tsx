@@ -108,3 +108,20 @@ test('never calls the old REST routes', async () => {
   expect(requests.length).toBeGreaterThan(0)
   expect(requests.every((r) => r.path === '/graphql')).toBe(true)
 })
+
+test('Log out removes the token and sends the user to /login, without a request', async () => {
+  const requests = stubServer(() => json(200, { data: { users: [] } }))
+  await renderApp('/users')
+  await expect.element(page.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible()
+  const sentBefore = requests.length
+
+  await page.getByRole('button', { name: 'Log out', exact: true }).click()
+
+  await expect.element(page.getByRole('heading', { level: 1, name: 'Log in' })).toBeVisible()
+  await expect.element(page.getByTestId('path')).toHaveTextContent('/login')
+  await expect.element(page.getByRole('button', { name: 'Log out', exact: true })).not.toBeInTheDocument()
+  await expect.element(page.getByRole('link', { name: 'Users', exact: true })).not.toBeInTheDocument()
+  expect(localStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull()
+  // The server has no logout; at most a refetch without a token, which would answer 401.
+  expect(requests.slice(sentBefore).every((r) => r.authorization === null)).toBe(true)
+})
